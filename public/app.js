@@ -7,6 +7,7 @@
 // ---- 短縮ヘルパ ----
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const SETTINGS_KEY = 'colorguesser.settings.v1';
 
 // ---- 出題チューニング ----
 const MARKER_NORM = 0.02;   // マーカー半径（画像短辺に対する割合）
@@ -122,6 +123,7 @@ const G = {
   retryColor: 'reset',
   current: 0,        // 0-based
   results: [],       // {answer:[r,g,b], guess:[r,g,b], pct, url}
+  sessionStartedAt: null,
   // 出題中の1問
   q: null,           // {img, natW, natH, target:{nx,ny}, answer:[r,g,b], display:{w,h}}
   guess: { h: 0, s: 40, v: 70 },
@@ -135,7 +137,7 @@ const G = {
 const els = {};
 function cacheEls() {
   ['screen-start', 'screen-game', 'screen-end',
-    'opt-rounds', 'opt-mode', 'opt-retry-color', 'btn-start', 'lib-stats',
+    'opt-rounds', 'opt-mode', 'opt-retry-keep', 'btn-start', 'lib-stats',
     'round-label', 'round-bar', 'score-mini',
     'photo', 'overlay', 'zoom', 'loading', 'stage',
     'swatch-now', 'sl-h', 'sl-s', 'sl-v', 'val-h', 'val-s', 'val-v',
@@ -150,6 +152,39 @@ function showScreen(name) {
   ['screen-start', 'screen-game', 'screen-end'].forEach((s) => {
     els[s].classList.toggle('hidden', s !== name);
   });
+}
+
+function currentSettings() {
+  return {
+    rounds: els['opt-rounds'].value,
+    mode: els['opt-mode'].value,
+    retryColor: els['opt-retry-keep'].checked ? 'keep' : 'reset',
+  };
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(currentSettings()));
+  } catch { /* noop */ }
+}
+
+function applySettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  if (['5', '10', '20'].includes(String(settings.rounds))) {
+    els['opt-rounds'].value = String(settings.rounds);
+  }
+  if (['blend', 'easy'].includes(settings.mode)) {
+    els['opt-mode'].value = settings.mode;
+  }
+  if (['reset', 'keep'].includes(settings.retryColor)) {
+    els['opt-retry-keep'].checked = settings.retryColor === 'keep';
+  }
+}
+
+function loadSettings() {
+  try {
+    applySettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'));
+  } catch { /* noop */ }
 }
 
 // =========================================================================
@@ -424,7 +459,23 @@ async function prepareQuestion(info) {
   els['photo'].style.width = display.w + 'px';
   els['photo'].style.height = display.h + 'px';
 
-  return { img, natW, natH, target, answer: target.answer, display };
+  return {
+    img, natW, natH, target, answer: target.answer, display,
+    source: {
+      id: info.id || null,
+      name: info.name || null,
+      ext: info.ext || null,
+      width: info.width || natW,
+      height: info.height || natH,
+      folder: info.folder || null,
+      rel: info.rel || null,
+      file: info.file || null,
+      url: info.url || null,
+      filePath: info.filePath || null,
+      folderPath: info.folderPath || null,
+      metadataPath: info.metadataPath || null,
+    },
+  };
 }
 
 function ratingMessage(pct) {
@@ -447,7 +498,7 @@ function submitGuess() {
 
   // 採点対象は最初の1回だけ。再チェックは記録しない。
   if (!G.practice) {
-    G.results.push({ answer, guess, pct });
+    G.results.push(buildResultEntry(answer, guess, pct));
     const total = G.results.reduce((a, r) => a + r.pct, 0);
     els['score-mini'].textContent = formatPct(total / G.results.length);
     els['round-bar'].style.width = ((G.current + 1) / G.rounds * 100) + '%';
@@ -470,6 +521,33 @@ function submitGuess() {
 
   els['btn-next'].textContent = (G.current + 1 >= G.rounds) ? '結果を見る →' : '次へ →';
   els['btn-next'].focus();
+}
+
+function buildResultEntry(answer, guess, pct) {
+  const [ah, as, av] = rgbToHsv(...answer);
+  const [gh, gs, gv] = rgbToHsv(...guess);
+  const target = G.q.target;
+  return {
+    round: G.current + 1,
+    image: G.q.source,
+    target: {
+      nx: target.nx,
+      ny: target.ny,
+      x: Math.round(target.nx * G.q.natW),
+      y: Math.round(target.ny * G.q.natH),
+    },
+    answer: {
+      rgb: answer,
+      hsv: { h: ah, s: as, v: av },
+      hex: rgbToHex(...answer),
+    },
+    guess: {
+      rgb: guess,
+      hsv: { h: gh, s: gs, v: gv },
+      hex: rgbToHex(...guess),
+    },
+    pct,
+  };
 }
 
 // 同じ場所をもう一度（採点に含めない）
@@ -565,26 +643,53 @@ function showEnd() {
     const li = document.createElement('li');
     li.innerHTML =
       `<span class="li-no">${i + 1}.</span>` +
-      `<span class="li-sw" style="background:${rgbToHex(...r.answer)}"></span>` +
+      `<span class="li-sw" style="background:${r.answer.hex}"></span>` +
       `<span class="li-arrow">→</span>` +
-      `<span class="li-sw" style="background:${rgbToHex(...r.guess)}"></span>` +
+      `<span class="li-sw" style="background:${r.guess.hex}"></span>` +
       `<span class="li-pct">${formatPct(r.pct)}%</span>`;
     els['final-list'].appendChild(li);
   });
+  savePlayHistory(avg, g);
   showScreen('screen-end');
+}
+
+async function savePlayHistory(avg, grade) {
+  const endedAt = new Date().toISOString();
+  const entry = {
+    id: `play-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    startedAt: G.sessionStartedAt,
+    endedAt,
+    rounds: G.rounds,
+    mode: G.mode,
+    retryColor: G.retryColor,
+    averagePct: avg,
+    grade,
+    userAgent: navigator.userAgent,
+    results: G.results,
+  };
+  try {
+    await fetch('/api/history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry),
+    });
+  } catch { /* noop */ }
 }
 
 // =========================================================================
 // 開始
 // =========================================================================
 function startGame() {
-  G.rounds = Number(els['opt-rounds'].value) || 10;
-  G.mode = els['opt-mode'].value;
-  G.retryColor = els['opt-retry-color'].value;
+  saveSettings();
+  const settings = currentSettings();
+  G.rounds = Number(settings.rounds) || 10;
+  G.mode = settings.mode;
+  G.retryColor = settings.retryColor;
   G.current = 0;
   G.results = [];
+  G.sessionStartedAt = new Date().toISOString();
   showScreen('screen-game');
-  els['score-mini'].textContent = '0';
+  els['score-mini'].textContent = formatPct(0);
   loadNextQuestion();
 }
 
@@ -600,6 +705,9 @@ function bindEvents() {
   els['btn-hint'].addEventListener('click', showHint);
   els['overlay'].addEventListener('click', toggleAnswerMarker);
   els['zoom'].addEventListener('click', toggleAnswerMarker);
+  ['opt-rounds', 'opt-mode', 'opt-retry-keep'].forEach((id) => {
+    els[id].addEventListener('change', saveSettings);
+  });
 
   els['sl-h'].addEventListener('input', (e) => { G.guess.h = +e.target.value; rerenderColor(); });
   els['sl-s'].addEventListener('input', (e) => { G.guess.s = +e.target.value; rerenderColor(); });
@@ -640,6 +748,7 @@ function bindEvents() {
 
 async function init() {
   cacheEls();
+  loadSettings();
   bindEvents();
   try {
     const res = await fetch('/api/stats');
@@ -651,7 +760,8 @@ async function init() {
   const qs = new URLSearchParams(location.search);
   if (qs.has('rounds')) els['opt-rounds'].value = qs.get('rounds');
   if (qs.has('mode')) els['opt-mode'].value = qs.get('mode');
-  if (qs.has('retryColor')) els['opt-retry-color'].value = qs.get('retryColor');
+  if (qs.has('retryColor')) els['opt-retry-keep'].checked = qs.get('retryColor') === 'keep';
+  if (qs.has('rounds') || qs.has('mode') || qs.has('retryColor')) saveSettings();
   if (qs.has('auto')) startGame();
 }
 

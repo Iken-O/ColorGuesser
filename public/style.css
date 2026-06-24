@@ -47,6 +47,12 @@ button.big{padding:16px 34px;font-size:1.15rem;border-radius:14px;}
   background:var(--panel2);color:var(--text);border:1px solid var(--line);
   border-radius:10px;padding:10px 12px;font-size:.95rem;min-width:280px;
 }
+.checkline{
+  min-width:280px;display:flex;align-items:center;gap:10px;background:var(--panel2);
+  color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  font-size:.95rem;cursor:pointer;
+}
+.checkline input{width:18px;height:18px;accent-color:var(--accent);}
 #lib-stats{margin-top:18px;}
 
 /* ---- ゲーム画面 ---- */

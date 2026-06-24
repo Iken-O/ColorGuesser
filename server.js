@@ -20,6 +20,8 @@ const { exec } = require('child_process');
 const IMAGES_DIR = process.env.IMAGES_DIR || 'C:\\Eagle\\illustration.library\\images';
 const PORT = Number(process.env.PORT) || 8787;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = path.join(__dirname, 'data');
+const HISTORY_FILE = path.join(DATA_DIR, 'play-history.json');
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif']);
 const MIME = {
@@ -81,12 +83,19 @@ async function pickFromFolder(folder) {
   if (!file) return null;
 
   const rel = `${folder}/${file}`;
+  const filePath = path.join(dir, file);
   return {
     id: meta.id || folder,
     name: meta.name || file,
     ext,
     width: meta.width || null,
     height: meta.height || null,
+    folder,
+    rel,
+    file,
+    filePath,
+    folderPath: dir,
+    metadataPath: path.join(dir, 'metadata.json'),
     url: '/image?p=' + encodeURIComponent(rel),
   };
 }
@@ -124,6 +133,42 @@ function json(res, code, obj) {
   res.end(body);
 }
 
+function readJsonBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > limit) {
+        reject(new Error('request body too large'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : null);
+      } catch {
+        reject(new Error('invalid json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function appendHistory(entry) {
+  await fsp.mkdir(DATA_DIR, { recursive: true });
+  let history = [];
+  try {
+    const current = JSON.parse(await fsp.readFile(HISTORY_FILE, 'utf8'));
+    if (Array.isArray(current)) history = current;
+  } catch {
+    history = [];
+  }
+  history.push(entry);
+  await fsp.writeFile(HISTORY_FILE, JSON.stringify(history, null, 2) + '\n', 'utf8');
+  return history.length;
+}
+
 // ---- ルーティング ---------------------------------------------------------
 const server = http.createServer(async (req, res) => {
   try {
@@ -135,6 +180,20 @@ const server = http.createServer(async (req, res) => {
       try {
         const info = await nextImage();
         return json(res, 200, { ok: true, ...info });
+      } catch (err) {
+        return json(res, 500, { ok: false, error: String(err.message || err) });
+      }
+    }
+
+    // API: プレイ履歴を保存
+    if (pathname === '/api/history' && req.method === 'POST') {
+      try {
+        const entry = await readJsonBody(req);
+        if (!entry || !Array.isArray(entry.results)) {
+          return json(res, 400, { ok: false, error: 'invalid history entry' });
+        }
+        const count = await appendHistory(entry);
+        return json(res, 200, { ok: true, count, file: HISTORY_FILE });
       } catch (err) {
         return json(res, 500, { ok: false, error: String(err.message || err) });
       }
