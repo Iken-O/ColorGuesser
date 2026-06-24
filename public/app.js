@@ -118,6 +118,7 @@ function accuracyPercent(rgb1, rgb2) {
 const G = {
   rounds: 10,
   mode: 'blend',
+  retryColor: 'reset',
   current: 0,        // 0-based
   results: [],       // {answer:[r,g,b], guess:[r,g,b], pct, url}
   // 出題中の1問
@@ -132,7 +133,7 @@ const G = {
 const els = {};
 function cacheEls() {
   ['screen-start', 'screen-game', 'screen-end',
-    'opt-rounds', 'opt-mode', 'btn-start', 'lib-stats',
+    'opt-rounds', 'opt-mode', 'opt-retry-color', 'btn-start', 'lib-stats',
     'round-label', 'round-bar', 'score-mini',
     'photo', 'overlay', 'zoom', 'loading', 'stage',
     'swatch-now', 'sl-h', 'sl-s', 'sl-v', 'val-h', 'val-s', 'val-v',
@@ -466,7 +467,9 @@ function retryQuestion() {
   els['hint-box'].classList.add('hidden');
   els['btn-submit'].classList.remove('hidden');
   els['btn-submit'].disabled = false;
-  G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
+  if (G.retryColor === 'reset') {
+    G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
+  }
   rerenderColor();
 }
 
@@ -486,31 +489,34 @@ function showHint() {
   if (!G.lastGuess || !G.q) return;
   const [ah, as, av] = rgbToHsv(...G.q.answer);
   const [gh, gs, gv] = rgbToHsv(...G.lastGuess);
-  const items = [];
+  const pct = accuracyPercent(G.q.answer, G.lastGuess);
+  const signed = (n, unit = '') => `${n > 0 ? '+' : ''}${n}${unit}`;
+  const arrow = (n) => (n > 0 ? '↑' : n < 0 ? '↓' : '−');
+  const hueArrow = (n) => (n > 0 ? '↻' : n < 0 ? '↺' : '−');
+  const tone = (n) => (n === 0 ? 'same' : n > 0 ? 'up' : 'down');
+  const dh = Math.round(((ah - gh + 540) % 360) - 180); // 正:正解は時計回り側
+  const ds = Math.round(as - gs);
+  const dv = Math.round(av - gv);
 
-  // 明度 V
-  const dv = gv - av;
-  if (Math.abs(dv) > 8) items.push({ mag: Math.abs(dv),
-    text: dv > 0 ? '💡 明るすぎ → もう少し暗く' : '💡 暗すぎ → もう少し明るく' });
-
-  // 彩度 S
-  const ds = gs - as;
-  if (Math.abs(ds) > 8) items.push({ mag: Math.abs(ds),
-    text: ds > 0 ? '💧 鮮やかすぎ → くすませる' : '💧 彩度が足りない → 鮮やかに' });
-
-  // 色相 H（両方ある程度色がある時だけ）
-  if (as > 12 && gs > 12) {
-    let dh = ((ah - gh + 540) % 360) - 180; // 正:正解は時計回り側
-    if (Math.abs(dh) > 10) items.push({ mag: Math.abs(dh) / 2,
-      text: `🎨 色相がズレ → もっと「${hueName(ah)}」寄りに` });
-  }
-
-  items.sort((a, b) => b.mag - a.mag);
   let html;
-  if (!items.length) {
-    html = '<b>ほぼ完璧！</b> ごく微調整でOK 👌';
+  if (pct >= 100) {
+    html = '<b>完璧！</b> そのままでOK 👌';
   } else {
-    html = '<b>ヒント</b><ul>' + items.map((i) => `<li>${i.text}</li>`).join('') + '</ul>';
+    const hueNote = (as > 12 && gs > 12) ? `${hueName(ah)}寄り` : '低彩度のため参考';
+    const rows = [
+      { key: 'H', icon: '🎨', name: 'Hue', tone: tone(dh), delta: `${hueArrow(dh)} ${signed(dh, '°')}`, note: hueNote },
+      { key: 'S', icon: '💧', name: 'Saturation', tone: tone(ds), delta: `${arrow(ds)} ${signed(ds)}`, note: ds > 0 ? '鮮やかに' : ds < 0 ? 'くすませる' : '一致' },
+      { key: 'V', icon: '💡', name: 'Value', tone: tone(dv), delta: `${arrow(dv)} ${signed(dv)}`, note: dv > 0 ? '明るく' : dv < 0 ? '暗く' : '一致' },
+    ];
+    html = '<b>差分</b><div class="hint-metrics">' + rows.map((r) =>
+      `<div class="hint-metric ${r.tone}">` +
+        `<span class="hm-icon">${r.icon}</span>` +
+        `<span class="hm-axis">${r.key}</span>` +
+        `<span class="hm-name">${r.name}</span>` +
+        `<span class="hm-delta">${r.delta}</span>` +
+        `<span class="hm-note">${r.note}</span>` +
+      '</div>'
+    ).join('') + '</div>';
   }
   els['hint-box'].innerHTML = html;
   els['hint-box'].classList.remove('hidden');
@@ -559,6 +565,7 @@ function showEnd() {
 function startGame() {
   G.rounds = Number(els['opt-rounds'].value) || 10;
   G.mode = els['opt-mode'].value;
+  G.retryColor = els['opt-retry-color'].value;
   G.current = 0;
   G.results = [];
   showScreen('screen-game');
@@ -627,6 +634,7 @@ async function init() {
   const qs = new URLSearchParams(location.search);
   if (qs.has('rounds')) els['opt-rounds'].value = qs.get('rounds');
   if (qs.has('mode')) els['opt-mode'].value = qs.get('mode');
+  if (qs.has('retryColor')) els['opt-retry-color'].value = qs.get('retryColor');
   if (qs.has('auto')) startGame();
 }
 
