@@ -71,6 +71,7 @@ button.big{padding:16px 34px;font-size:1.15rem;border-radius:14px;}
 .frame{position:relative;display:inline-block;line-height:0;}
 #photo{display:block;user-select:none;-webkit-user-drag:none;}
 #overlay{position:absolute;top:0;left:0;pointer-events:none;}
+#overlay.clickable{pointer-events:auto;cursor:pointer;}
 .loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);}
 
 .zoom-row{display:flex;gap:16px;align-items:center;}
@@ -79,6 +80,7 @@ button.big{padding:16px 34px;font-size:1.15rem;border-radius:14px;}
   width:220px;height:220px;border-radius:14px;border:1px solid var(--line);
   background:var(--panel);box-shadow:var(--shadow);image-rendering:pixelated;
 }
+#zoom.clickable{cursor:pointer;}
 .zoom-cap{position:absolute;left:8px;bottom:8px;font-size:.72rem;color:#fff;
   background:rgba(0,0,0,.45);padding:2px 8px;border-radius:99px;}
 .hint{color:var(--muted);font-size:.9rem;line-height:1.6;}

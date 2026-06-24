@@ -109,8 +109,9 @@ function ciede2000(lab1, lab2) {
 // 色差(0-100目安) -> 一致率(%)
 function accuracyPercent(rgb1, rgb2) {
   const dE = ciede2000(rgbToLab(...rgb1), rgbToLab(...rgb2));
-  return Math.round(clamp(100 * (1 - dE / 100), 0, 100));
+  return Math.round(clamp(100 * (1 - dE / 100), 0, 100) * 10) / 10;
 }
+const formatPct = (pct) => pct.toFixed(1);
 
 // =========================================================================
 // ゲーム状態
@@ -125,6 +126,7 @@ const G = {
   q: null,           // {img, natW, natH, target:{nx,ny}, answer:[r,g,b], display:{w,h}}
   guess: { h: 0, s: 40, v: 70 },
   revealed: false,
+  answerMarkerStyle: 'filled',
   practice: false,   // 再チェック中(採点に含めない)
   lastGuess: null,   // 直近に決定した色 [r,g,b]
   loadToken: 0,
@@ -229,9 +231,9 @@ function currentGuessRgb() {
   return hsvToRgb(G.guess.h, G.guess.s, G.guess.v);
 }
 
-function drawMarker(ctx, x, y, r, guessRgb, hollow) {
+function drawMarker(ctx, x, y, r, guessRgb, markerStyle = 'filled') {
   ctx.save();
-  if (!hollow) {
+  if (markerStyle === 'filled') {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = `rgb(${guessRgb[0]},${guessRgb[1]},${guessRgb[2]})`;
@@ -244,8 +246,7 @@ function drawMarker(ctx, x, y, r, guessRgb, hollow) {
   ctx.lineWidth = 1;
   ctx.strokeStyle = 'rgba(0,0,0,.7)';
   ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.stroke();
-  if (hollow) {
-    // 十字
+  if (markerStyle === 'cross') {
     const g = r * 0.5;
     ctx.strokeStyle = 'rgba(255,255,255,.9)';
     ctx.lineWidth = 1.5;
@@ -263,6 +264,7 @@ function renderOverlay() {
   if (!G.q) return;
   const { display, target } = G.q;
   const cv = els['overlay'];
+  cv.classList.toggle('clickable', G.revealed);
   const dpr = window.devicePixelRatio || 1;
   cv.width = display.w * dpr; cv.height = display.h * dpr;
   cv.style.width = display.w + 'px'; cv.style.height = display.h + 'px';
@@ -271,14 +273,15 @@ function renderOverlay() {
   ctx.clearRect(0, 0, display.w, display.h);
   const x = target.nx * display.w, y = target.ny * display.h;
   const r = MARKER_NORM * Math.min(display.w, display.h);
-  const hollow = G.revealed || G.mode === 'easy';
-  drawMarker(ctx, x, y, Math.max(8, r), currentGuessRgb(), hollow);
+  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'easy' ? 'cross' : 'filled');
+  drawMarker(ctx, x, y, Math.max(8, r), currentGuessRgb(), markerStyle);
 }
 
 function renderZoom() {
   if (!G.q) return;
   const { img, natW, natH, target } = G.q;
   const cv = els['zoom'];
+  cv.classList.toggle('clickable', G.revealed);
   const size = cv.width; // 220
   const ctx = cv.getContext('2d');
   const winNat = ZOOM_WIN_NORM * Math.min(natW, natH);
@@ -288,8 +291,15 @@ function renderZoom() {
   ctx.clearRect(0, 0, size, size);
   ctx.drawImage(img, sx, sy, winNat, winNat, 0, 0, size, size);
   const r = (MARKER_NORM / ZOOM_WIN_NORM) * size; // 中心マーカー半径
-  const hollow = G.revealed || G.mode === 'easy';
-  drawMarker(ctx, size / 2, size / 2, r, currentGuessRgb(), hollow);
+  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'easy' ? 'cross' : 'filled');
+  drawMarker(ctx, size / 2, size / 2, r, currentGuessRgb(), markerStyle);
+}
+
+function toggleAnswerMarker() {
+  if (!G.q || !G.revealed) return;
+  G.answerMarkerStyle = G.answerMarkerStyle === 'filled' ? 'cross' : 'filled';
+  renderOverlay();
+  renderZoom();
 }
 
 function renderGuessUi() {
@@ -324,8 +334,11 @@ function rerenderColor() {
 async function loadNextQuestion() {
   const token = ++G.loadToken;
   G.revealed = false;
+  G.answerMarkerStyle = 'filled';
   G.practice = false;
   G.q = null;
+  els['overlay'].classList.remove('clickable');
+  els['zoom'].classList.remove('clickable');
   els['result'].classList.add('hidden');
   els['hint-box'].classList.add('hidden');
   els['btn-submit'].classList.remove('hidden');
@@ -429,13 +442,14 @@ function submitGuess() {
   const answer = G.q.answer;
   const pct = accuracyPercent(answer, guess);
   G.revealed = true;
+  G.answerMarkerStyle = 'filled';
   G.lastGuess = guess;
 
   // 採点対象は最初の1回だけ。再チェックは記録しない。
   if (!G.practice) {
     G.results.push({ answer, guess, pct });
     const total = G.results.reduce((a, r) => a + r.pct, 0);
-    els['score-mini'].textContent = Math.round(total / G.results.length);
+    els['score-mini'].textContent = formatPct(total / G.results.length);
     els['round-bar'].style.width = ((G.current + 1) / G.rounds * 100) + '%';
   }
 
@@ -447,7 +461,7 @@ function submitGuess() {
   els['cmp-guess'].style.background = rgbToHex(...guess);
   els['cmp-answer-hex'].textContent = rgbToHex(...answer);
   els['cmp-guess-hex'].textContent = rgbToHex(...guess);
-  els['acc-pct'].textContent = pct;
+  els['acc-pct'].textContent = formatPct(pct);
   els['acc-msg'].textContent = ratingMessage(pct) + (G.practice ? '（採点対象外）' : '');
 
   els['hint-box'].classList.add('hidden');
@@ -463,6 +477,7 @@ function retryQuestion() {
   if (!G.q) return;
   G.practice = true;
   G.revealed = false;
+  G.answerMarkerStyle = 'filled';
   els['result'].classList.add('hidden');
   els['hint-box'].classList.add('hidden');
   els['btn-submit'].classList.remove('hidden');
@@ -540,8 +555,8 @@ function gradeOf(avg) {
 }
 
 function showEnd() {
-  const avg = Math.round(G.results.reduce((a, r) => a + r.pct, 0) / G.results.length);
-  els['final-pct'].textContent = avg;
+  const avg = Math.round((G.results.reduce((a, r) => a + r.pct, 0) / G.results.length) * 10) / 10;
+  els['final-pct'].textContent = formatPct(avg);
   const [g, msg] = gradeOf(avg);
   els['final-grade'].textContent = `${g} ランク ・ ${msg}`;
 
@@ -553,7 +568,7 @@ function showEnd() {
       `<span class="li-sw" style="background:${rgbToHex(...r.answer)}"></span>` +
       `<span class="li-arrow">→</span>` +
       `<span class="li-sw" style="background:${rgbToHex(...r.guess)}"></span>` +
-      `<span class="li-pct">${r.pct}%</span>`;
+      `<span class="li-pct">${formatPct(r.pct)}%</span>`;
     els['final-list'].appendChild(li);
   });
   showScreen('screen-end');
@@ -583,6 +598,8 @@ function bindEvents() {
   els['btn-next'].addEventListener('click', nextQuestion);
   els['btn-retry'].addEventListener('click', retryQuestion);
   els['btn-hint'].addEventListener('click', showHint);
+  els['overlay'].addEventListener('click', toggleAnswerMarker);
+  els['zoom'].addEventListener('click', toggleAnswerMarker);
 
   els['sl-h'].addEventListener('input', (e) => { G.guess.h = +e.target.value; rerenderColor(); });
   els['sl-s'].addEventListener('input', (e) => { G.guess.s = +e.target.value; rerenderColor(); });
