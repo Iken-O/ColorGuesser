@@ -30,7 +30,7 @@ function hsvToRgb(h, s, v) {
   else if (hp < 3) [r, g, b] = [0, c, x];
   else if (hp < 4) [r, g, b] = [0, x, c];
   else if (hp < 5) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
+  else[r, g, b] = [c, 0, x];
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255].map((n) => Math.round(n));
 }
 function rgbToHsv(r, g, b) {
@@ -181,7 +181,7 @@ function applySettings(settings) {
   if (['5', '10', '20'].includes(String(settings.rounds))) {
     els['opt-rounds'].value = String(settings.rounds);
   }
-  if (['blend', 'easy'].includes(settings.mode)) {
+  if (['blend', 'pick'].includes(settings.mode)) {
     els['opt-mode'].value = settings.mode;
   }
   if (['random', 'single'].includes(settings.source)) {
@@ -351,7 +351,7 @@ function renderOverlay() {
   ctx.clearRect(0, 0, display.w, display.h);
   const x = target.nx * display.w, y = target.ny * display.h;
   const r = MARKER_NORM * Math.min(display.w, display.h);
-  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'easy' ? 'cross' : 'filled');
+  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'pick' ? 'cross' : 'filled');
   drawMarker(ctx, x, y, Math.max(8, r), currentGuessRgb(), markerStyle);
 }
 
@@ -369,7 +369,7 @@ function renderZoom() {
   ctx.clearRect(0, 0, size, size);
   ctx.drawImage(img, sx, sy, winNat, winNat, 0, 0, size, size);
   const r = (MARKER_NORM / ZOOM_WIN_NORM) * size; // 中心マーカー半径
-  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'easy' ? 'cross' : 'filled');
+  const markerStyle = G.revealed ? G.answerMarkerStyle : (G.mode === 'pick' ? 'cross' : 'filled');
   drawMarker(ctx, size / 2, size / 2, r, currentGuessRgb(), markerStyle);
 }
 
@@ -692,11 +692,11 @@ function showHint() {
     ];
     html = '<b>差分</b><div class="hint-metrics">' + rows.map((r) =>
       `<div class="hint-metric ${r.tone}">` +
-        `<span class="hm-icon">${r.icon}</span>` +
-        `<span class="hm-axis">${r.key}</span>` +
-        `<span class="hm-name">${r.name}</span>` +
-        `<span class="hm-delta">${r.delta}</span>` +
-        `<span class="hm-note">${r.note}</span>` +
+      `<span class="hm-icon">${r.icon}</span>` +
+      `<span class="hm-axis">${r.key}</span>` +
+      `<span class="hm-name">${r.name}</span>` +
+      `<span class="hm-delta">${r.delta}</span>` +
+      `<span class="hm-note">${r.note}</span>` +
       '</div>'
     ).join('') + '</div>';
   }
@@ -769,7 +769,7 @@ async function savePlayHistory(avg, grade) {
 // =========================================================================
 // 踏破履歴画面
 // =========================================================================
-const MODE_LABELS = { blend: 'ブレンド', easy: 'むずかしい' };
+const MODE_LABELS = { blend: 'ブレンド', pick: 'ピック' };
 const modeLabel = (m) => MODE_LABELS[m] || m || '—';
 
 function formatDateTime(iso) {
@@ -780,7 +780,7 @@ function formatDateTime(iso) {
   return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const RECENT_ON_START = 3; // スタート画面に出す直近件数
+const RECENT_ON_START = 4; // スタート画面に出す直近件数
 
 async function loadHistory() {
   try {
@@ -869,12 +869,12 @@ function buildHistoryCard(it) {
   const sourceTag = it.source === 'single' ? ' ・ 1枚' : '';
   body.innerHTML =
     '<div class="hist-top">' +
-      `<span class="hist-grade">${it.grade || '–'}</span>` +
-      `<span class="hist-pct">${pct}<i>%</i></span>` +
+    `<span class="hist-grade">${it.grade || '–'}</span>` +
+    `<span class="hist-pct">${pct}<i>%</i></span>` +
     '</div>' +
     '<div class="hist-meta">' +
-      `<span class="hist-mode">${modeLabel(it.mode)} ・ ${played}問${sourceTag}</span>` +
-      `<span class="hist-date">${formatDateTime(it.endedAt || it.startedAt)}</span>` +
+    `<span class="hist-mode">${modeLabel(it.mode)} ・ ${played}問${sourceTag}</span>` +
+    `<span class="hist-date">${formatDateTime(it.endedAt || it.startedAt)}</span>` +
     '</div>';
 
   card.appendChild(palette);
@@ -925,6 +925,19 @@ function bindEvents() {
   els['sl-h'].addEventListener('input', (e) => { G.guess.h = +e.target.value; rerenderColor(); });
   els['sl-s'].addEventListener('input', (e) => { G.guess.s = +e.target.value; rerenderColor(); });
   els['sl-v'].addEventListener('input', (e) => { G.guess.v = +e.target.value; rerenderColor(); });
+
+  // バー上でマウスホイール → 1ずつ微調整（上で＋・下で−）
+  const bindWheel = (id, key, max) => {
+    els[id].addEventListener('wheel', (e) => {
+      e.preventDefault(); // ページスクロールを抑止
+      const dir = e.deltaY < 0 ? 1 : -1;
+      G.guess[key] = clamp(G.guess[key] + dir, 0, max);
+      rerenderColor();
+    }, { passive: false });
+  };
+  bindWheel('sl-h', 'h', 360);
+  bindWheel('sl-s', 's', 100);
+  bindWheel('sl-v', 'v', 100);
 
   const setFromHex = (val) => {
     const rgb = hexToRgb(val);

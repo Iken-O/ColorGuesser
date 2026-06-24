@@ -1,173 +1,178 @@
 <!DOCTYPE html>
 <html lang="ja">
+
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>🎨 ColorGuesser - 色当てゲーム</title>
-<link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎨 ColorGuesser - 色当てゲーム</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-<div id="app">
+  <div id="app">
 
-  <!-- スタート画面 -->
-  <section id="screen-start" class="screen">
-    <h1>🎨 ColorGuesser</h1>
-    <p class="lead">画像の<strong>指定された場所の色</strong>を、カラーピッカーで当てよう。<br>
-       全10問。色の感覚を養うトレーニング。</p>
+    <!-- スタート画面 -->
+    <section id="screen-start" class="screen">
+      <h1>🎨 ColorGuesser</h1>
+      <p class="lead">画像の<strong>指定された場所の色</strong>を、カラーピッカーで当てよう。<br>
+        全10問。色の感覚を養うトレーニング。</p>
 
-    <div class="options">
-      <label class="opt">
-        <span>出題数</span>
-        <select id="opt-rounds">
-          <option value="5">5問</option>
-          <option value="10" selected>10問</option>
-          <option value="20">20問</option>
-        </select>
-      </label>
-
-      <label class="opt">
-        <span>モード</span>
-        <select id="opt-mode">
-          <option value="blend" selected>ブレンド（色で塗って馴染ませる・本番）</option>
-          <option value="easy">むずかしい（色を見ながら合わせる）</option>
-        </select>
-      </label>
-
-      <label class="opt">
-        <span>出題画像</span>
-        <select id="opt-source">
-          <option value="random" selected>毎問あたらしい画像</option>
-          <option value="single">1枚の画像から（全問おなじ画像の別の場所）</option>
-        </select>
-      </label>
-
-      <div class="opt">
-        <span>再チェック時の初期色</span>
-        <label class="checkline">
-          <input type="checkbox" id="opt-retry-keep" />
-          <span>前回の値を維持する</span>
+      <div class="options">
+        <label class="opt">
+          <span>出題数</span>
+          <select id="opt-rounds">
+            <option value="5">5問</option>
+            <option value="10" selected>10問</option>
+            <option value="20">20問</option>
+          </select>
         </label>
-      </div>
-    </div>
 
-    <button id="btn-start" class="primary big">スタート</button>
-    <p id="lib-stats" class="muted"></p>
+        <label class="opt">
+          <span>モード</span>
+          <select id="opt-mode">
+            <option value="blend" selected>ブレンド（色で塗って馴染ませる）</option>
+            <option value="pick">ピック（本物の色を見ながら合わせる）</option>
+          </select>
+        </label>
 
-    <section id="start-history" class="start-history hidden">
-      <div class="sh-head">
-        <h2>📜 最近のプレイ</h2>
-        <button id="btn-history" class="ghost">すべての履歴を見る →</button>
+        <label class="opt">
+          <span>出題画像</span>
+          <select id="opt-source">
+            <option value="random" selected>次々いろいろ</option>
+            <option value="single">じっくり1枚</option>
+          </select>
+        </label>
+
+        <div class="opt">
+          <span>再チェック時の初期色</span>
+          <label class="checkline">
+            <input type="checkbox" id="opt-retry-keep" />
+            <span>前回の値を維持する</span>
+          </label>
+        </div>
       </div>
-      <div id="sh-summary" class="hist-summary"></div>
-      <div id="sh-recent" class="hist-grid sh-recent"></div>
+
+      <button id="btn-start" class="primary big">スタート</button>
+      <p id="lib-stats" class="muted"></p>
+
+      <section id="start-history" class="start-history hidden">
+        <div class="sh-head">
+          <h2>📜 最近のプレイ</h2>
+          <button id="btn-history" class="ghost">すべての履歴を見る →</button>
+        </div>
+        <div id="sh-summary" class="hist-summary"></div>
+        <div id="sh-recent" class="hist-grid sh-recent"></div>
+      </section>
     </section>
-  </section>
 
-  <!-- ゲーム画面 -->
-  <section id="screen-game" class="screen hidden">
-    <header class="game-head">
-      <div class="progress">
-        <span id="round-label">第 1 / 10 問</span>
-        <div class="bar"><div id="round-bar"></div></div>
-      </div>
-      <div class="score-mini">合計 <span id="score-mini">0</span> %</div>
-    </header>
-
-    <div class="play-area">
-      <!-- 画像ステージ -->
-      <div class="stage-wrap">
-        <div id="stage" class="stage">
-          <div class="frame">
-            <img id="photo" alt="" />
-            <canvas id="overlay"></canvas>
+    <!-- ゲーム画面 -->
+    <section id="screen-game" class="screen hidden">
+      <header class="game-head">
+        <div class="progress">
+          <span id="round-label">第 1 / 10 問</span>
+          <div class="bar">
+            <div id="round-bar"></div>
           </div>
-          <div id="loading" class="loading">画像を読み込み中…</div>
         </div>
-        <div class="zoom-row">
-          <div class="zoom-box">
-            <canvas id="zoom" width="220" height="220"></canvas>
-            <span class="zoom-cap">拡大表示</span>
-          </div>
-          <p class="hint">真ん中の丸を、まわりの絵に<strong>溶け込む色</strong>にしてね。</p>
-        </div>
-      </div>
+        <div class="score-mini">合計 <span id="score-mini">0</span> %</div>
+      </header>
 
-      <!-- カラーピッカー -->
-      <div class="picker">
-        <div class="swatch-now" id="swatch-now" title="いまの選択色"></div>
-
-        <label class="slider">
-          <span class="slabel">色相 H <b id="val-h">0</b></span>
-          <input type="range" id="sl-h" min="0" max="360" value="0" class="hue" />
-        </label>
-        <label class="slider">
-          <span class="slabel">彩度 S <b id="val-s">40</b></span>
-          <input type="range" id="sl-s" min="0" max="100" value="40" />
-        </label>
-        <label class="slider">
-          <span class="slabel">明度 V <b id="val-v">70</b></span>
-          <input type="range" id="sl-v" min="0" max="100" value="70" />
-        </label>
-
-        <div class="picker-foot">
-          <input type="color" id="native" value="#808080" title="クリックして色を選ぶ" />
-          <input type="text" id="hex" value="#808080" maxlength="7" spellcheck="false" />
-        </div>
-
-        <button id="btn-submit" class="primary">この色で決定</button>
-
-        <!-- 答え合わせ -->
-        <div id="result" class="result hidden">
-          <div class="compare">
-            <div class="cmp">
-              <div class="cmp-sw" id="cmp-answer"></div>
-              <span>正解</span>
-              <small id="cmp-answer-hex"></small>
+      <div class="play-area">
+        <!-- 画像ステージ -->
+        <div class="stage-wrap">
+          <div id="stage" class="stage">
+            <div class="frame">
+              <img id="photo" alt="" />
+              <canvas id="overlay"></canvas>
             </div>
-            <div class="cmp">
-              <div class="cmp-sw" id="cmp-guess"></div>
-              <span>あなた</span>
-              <small id="cmp-guess-hex"></small>
+            <div id="loading" class="loading">画像を読み込み中…</div>
+          </div>
+          <div class="zoom-row">
+            <div class="zoom-box">
+              <canvas id="zoom" width="220" height="220"></canvas>
+              <span class="zoom-cap">拡大表示</span>
             </div>
+            <p class="hint">真ん中の丸を、まわりの絵に<strong>溶け込む色</strong>にしてね。</p>
           </div>
-          <div class="acc">
-            <div class="acc-num"><span id="acc-pct">0</span><i>%</i></div>
-            <div class="acc-msg" id="acc-msg"></div>
+        </div>
+
+        <!-- カラーピッカー -->
+        <div class="picker">
+          <div class="swatch-now" id="swatch-now" title="いまの選択色"></div>
+
+          <label class="slider">
+            <span class="slabel">色相 H <b id="val-h">0</b></span>
+            <input type="range" id="sl-h" min="0" max="360" value="0" class="hue" />
+          </label>
+          <label class="slider">
+            <span class="slabel">彩度 S <b id="val-s">40</b></span>
+            <input type="range" id="sl-s" min="0" max="100" value="40" />
+          </label>
+          <label class="slider">
+            <span class="slabel">明度 V <b id="val-v">70</b></span>
+            <input type="range" id="sl-v" min="0" max="100" value="70" />
+          </label>
+
+          <div class="picker-foot">
+            <input type="color" id="native" value="#808080" title="クリックして色を選ぶ" />
+            <input type="text" id="hex" value="#808080" maxlength="7" spellcheck="false" />
           </div>
-          <div id="hint-box" class="hint-box hidden"></div>
-          <div class="result-btns">
-            <button id="btn-hint" class="ghost">💡 ヒント</button>
-            <button id="btn-retry" class="ghost">↺ 再チェック</button>
-            <button id="btn-next" class="primary">次へ →</button>
+
+          <button id="btn-submit" class="primary">この色で決定</button>
+
+          <!-- 答え合わせ -->
+          <div id="result" class="result hidden">
+            <div class="compare">
+              <div class="cmp">
+                <div class="cmp-sw" id="cmp-answer"></div>
+                <span>正解</span>
+                <small id="cmp-answer-hex"></small>
+              </div>
+              <div class="cmp">
+                <div class="cmp-sw" id="cmp-guess"></div>
+                <span>あなた</span>
+                <small id="cmp-guess-hex"></small>
+              </div>
+            </div>
+            <div class="acc">
+              <div class="acc-num"><span id="acc-pct">0</span><i>%</i></div>
+              <div class="acc-msg" id="acc-msg"></div>
+            </div>
+            <div id="hint-box" class="hint-box hidden"></div>
+            <div class="result-btns">
+              <button id="btn-hint" class="ghost">💡 ヒント</button>
+              <button id="btn-retry" class="ghost">↺ 再チェック</button>
+              <button id="btn-next" class="primary">次へ →</button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- 結果画面 -->
-  <section id="screen-end" class="screen hidden">
-    <h1>結果発表 🏆</h1>
-    <div class="final-score">
-      <div class="acc-num big"><span id="final-pct">0</span><i>%</i></div>
-      <div id="final-grade" class="grade"></div>
-    </div>
-    <ul id="final-list" class="final-list"></ul>
-    <button id="btn-again" class="primary big">もう一度遊ぶ</button>
-  </section>
+    <!-- 結果画面 -->
+    <section id="screen-end" class="screen hidden">
+      <h1>結果発表 🏆</h1>
+      <div class="final-score">
+        <div class="acc-num big"><span id="final-pct">0</span><i>%</i></div>
+        <div id="final-grade" class="grade"></div>
+      </div>
+      <ul id="final-list" class="final-list"></ul>
+      <button id="btn-again" class="primary big">もう一度遊ぶ</button>
+    </section>
 
-  <!-- プレイ履歴画面 -->
-  <section id="screen-history" class="screen hidden">
-    <header class="hist-head">
-      <h1>📜 踏破履歴</h1>
-      <button id="btn-history-back" class="ghost">← 戻る</button>
-    </header>
-    <div id="hist-summary" class="hist-summary"></div>
-    <div id="hist-grid" class="hist-grid"></div>
-    <p id="hist-empty" class="muted hidden">まだプレイ履歴がありません。1ゲーム遊ぶとここに記録されます。</p>
-  </section>
+    <!-- プレイ履歴画面 -->
+    <section id="screen-history" class="screen hidden">
+      <header class="hist-head">
+        <h1>📜 踏破履歴</h1>
+        <button id="btn-history-back" class="ghost">← 戻る</button>
+      </header>
+      <div id="hist-summary" class="hist-summary"></div>
+      <div id="hist-grid" class="hist-grid"></div>
+      <p id="hist-empty" class="muted hidden">まだプレイ履歴がありません。1ゲーム遊ぶとここに記録されます。</p>
+    </section>
 
-</div>
-<script src="app.js"></script>
+  </div>
+  <script src="app.js"></script>
 </body>
+
 </html>
