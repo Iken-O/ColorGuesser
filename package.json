@@ -1,0 +1,10 @@
+{
+  "name": "colorguesser",
+  "version": "1.0.0",
+  "description": "Eagleライブラリの画像を使ったローカル色当てゲーム",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}

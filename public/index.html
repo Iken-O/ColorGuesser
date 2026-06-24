@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>🎨 ColorGuesser - 色当てゲーム</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- スタート画面 -->
+  <section id="screen-start" class="screen">
+    <h1>🎨 ColorGuesser</h1>
+    <p class="lead">画像の<strong>指定された場所の色</strong>を、カラーピッカーで当てよう。<br>
+       全10問。色の感覚を養うトレーニング。</p>
+
+    <div class="options">
+      <label class="opt">
+        <span>出題数</span>
+        <select id="opt-rounds">
+          <option value="5">5問</option>
+          <option value="10" selected>10問</option>
+          <option value="20">20問</option>
+        </select>
+      </label>
+
+      <label class="opt">
+        <span>モード</span>
+        <select id="opt-mode">
+          <option value="blend" selected>ブレンド（色で塗って馴染ませる・本番）</option>
+          <option value="easy">かんたん（色を見ながら合わせる）</option>
+        </select>
+      </label>
+    </div>
+
+    <button id="btn-start" class="primary big">スタート</button>
+    <p id="lib-stats" class="muted"></p>
+  </section>
+
+  <!-- ゲーム画面 -->
+  <section id="screen-game" class="screen hidden">
+    <header class="game-head">
+      <div class="progress">
+        <span id="round-label">第 1 / 10 問</span>
+        <div class="bar"><div id="round-bar"></div></div>
+      </div>
+      <div class="score-mini">合計 <span id="score-mini">0</span> %</div>
+    </header>
+
+    <div class="play-area">
+      <!-- 画像ステージ -->
+      <div class="stage-wrap">
+        <div id="stage" class="stage">
+          <div class="frame">
+            <img id="photo" alt="" />
+            <canvas id="overlay"></canvas>
+          </div>
+          <div id="loading" class="loading">画像を読み込み中…</div>
+        </div>
+        <div class="zoom-row">
+          <div class="zoom-box">
+            <canvas id="zoom" width="220" height="220"></canvas>
+            <span class="zoom-cap">拡大表示</span>
+          </div>
+          <p class="hint">真ん中の丸を、まわりの絵に<strong>溶け込む色</strong>にしてね。</p>
+        </div>
+      </div>
+
+      <!-- カラーピッカー -->
+      <div class="picker">
+        <div class="swatch-now" id="swatch-now" title="いまの選択色"></div>
+
+        <label class="slider">
+          <span class="slabel">色相 H <b id="val-h">0</b></span>
+          <input type="range" id="sl-h" min="0" max="360" value="0" class="hue" />
+        </label>
+        <label class="slider">
+          <span class="slabel">彩度 S <b id="val-s">0</b></span>
+          <input type="range" id="sl-s" min="0" max="100" value="0" />
+        </label>
+        <label class="slider">
+          <span class="slabel">明度 L <b id="val-l">50</b></span>
+          <input type="range" id="sl-l" min="0" max="100" value="50" />
+        </label>
+
+        <div class="picker-foot">
+          <input type="color" id="native" value="#808080" title="クリックして色を選ぶ" />
+          <input type="text" id="hex" value="#808080" maxlength="7" spellcheck="false" />
+        </div>
+
+        <button id="btn-submit" class="primary">この色で決定</button>
+
+        <!-- 答え合わせ -->
+        <div id="result" class="result hidden">
+          <div class="compare">
+            <div class="cmp">
+              <div class="cmp-sw" id="cmp-answer"></div>
+              <span>正解</span>
+              <small id="cmp-answer-hex"></small>
+            </div>
+            <div class="cmp">
+              <div class="cmp-sw" id="cmp-guess"></div>
+              <span>あなた</span>
+              <small id="cmp-guess-hex"></small>
+            </div>
+          </div>
+          <div class="acc">
+            <div class="acc-num"><span id="acc-pct">0</span><i>%</i></div>
+            <div class="acc-msg" id="acc-msg"></div>
+          </div>
+          <button id="btn-next" class="primary">次へ →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 結果画面 -->
+  <section id="screen-end" class="screen hidden">
+    <h1>結果発表 🏆</h1>
+    <div class="final-score">
+      <div class="acc-num big"><span id="final-pct">0</span><i>%</i></div>
+      <div id="final-grade" class="grade"></div>
+    </div>
+    <ul id="final-list" class="final-list"></ul>
+    <button id="btn-again" class="primary big">もう一度遊ぶ</button>
+  </section>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
