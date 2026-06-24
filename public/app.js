@@ -120,6 +120,7 @@ const formatPct = (pct) => pct.toFixed(1);
 const G = {
   rounds: 10,
   mode: 'blend',
+  source: 'random',  // 'random'(毎問ちがう画像) | 'single'(1枚の画像から)
   retryColor: 'reset',
   current: 0,        // 0-based
   results: [],       // {answer:[r,g,b], guess:[r,g,b], pct, url}
@@ -130,14 +131,17 @@ const G = {
   revealed: false,
   answerMarkerStyle: 'filled',
   practice: false,   // 再チェック中(採点に含めない)
-  lastGuess: null,   // 直近に決定した色 [r,g,b]
+  lastGuess: null,   // 直近に決定した色 [r,g,b]。次問の初期色として引き継ぐ
+  singleImage: null, // 1枚モードで使い回す解析済み画像
+  usedAnswers: [],   // このゲームで既に出した色 [r,g,b]（1枚モードで散らすため）
+  usedPoints: [],    // このゲームで既に出した位置 {nx,ny}
   loadToken: 0,
 };
 
 const els = {};
 function cacheEls() {
   ['screen-start', 'screen-game', 'screen-end', 'screen-history',
-    'opt-rounds', 'opt-mode', 'opt-retry-keep', 'btn-start', 'btn-history', 'lib-stats',
+    'opt-rounds', 'opt-mode', 'opt-source', 'opt-retry-keep', 'btn-start', 'btn-history', 'lib-stats',
     'round-label', 'round-bar', 'score-mini',
     'photo', 'overlay', 'zoom', 'loading', 'stage',
     'swatch-now', 'sl-h', 'sl-s', 'sl-v', 'val-h', 'val-s', 'val-v',
@@ -161,6 +165,7 @@ function currentSettings() {
   return {
     rounds: els['opt-rounds'].value,
     mode: els['opt-mode'].value,
+    source: els['opt-source'].value,
     retryColor: els['opt-retry-keep'].checked ? 'keep' : 'reset',
   };
 }
@@ -178,6 +183,9 @@ function applySettings(settings) {
   }
   if (['blend', 'easy'].includes(settings.mode)) {
     els['opt-mode'].value = settings.mode;
+  }
+  if (['random', 'single'].includes(settings.source)) {
+    els['opt-source'].value = settings.source;
   }
   if (['reset', 'keep'].includes(settings.retryColor)) {
     els['opt-retry-keep'].checked = settings.retryColor === 'keep';
@@ -229,14 +237,37 @@ function isExtremeFlat(r, g, b) {
   return chroma < 0.06 && (L > 0.9 || L < 0.07);
 }
 
-function chooseTarget(data, w, h) {
+// 1枚モードで出題を散らすための距離しきい値
+const SPREAD_COLOR_FULL = 22;   // CIEDE2000 でこれ以上離れていれば色ペナルティ無し
+const SPREAD_SPACE_FULL = 0.22; // 正規化距離でこれ以上離れていれば位置ペナルティ無し
+
+// 候補が既出の色/位置からどれだけ離れているかで重み(1=遠い〜下限近く=似ている)を返す。
+// 下限を残してあるので、画像が単色寄りで全部似ていても破綻せず選べる。
+function spreadFactor(cx, cy, r, g, b, w, h, avoidLabs, avoidPts) {
+  let f = 1;
+  if (avoidLabs && avoidLabs.length) {
+    const lab = rgbToLab(r, g, b);
+    let minD = Infinity;
+    for (const al of avoidLabs) minD = Math.min(minD, ciede2000(lab, al));
+    f *= 0.04 + 0.96 * clamp(minD / SPREAD_COLOR_FULL, 0, 1);
+  }
+  if (avoidPts && avoidPts.length) {
+    const nx = cx / w, ny = cy / h;
+    let minS = Infinity;
+    for (const p of avoidPts) minS = Math.min(minS, Math.hypot(nx - p.nx, ny - p.ny));
+    f *= 0.25 + 0.75 * clamp(minS / SPREAD_SPACE_FULL, 0, 1);
+  }
+  return f;
+}
+
+function chooseTarget(data, w, h, avoid) {
   const R = Math.max(2, Math.round(MARKER_NORM * Math.min(w, h)));
   const m = ZOOM_WIN_NORM / 2 + 0.01; // 拡大窓が画像内に収まるよう余白
   const x0 = Math.floor(w * m), x1 = Math.ceil(w * (1 - m));
   const y0 = Math.floor(h * m), y1 = Math.ceil(h * (1 - m));
   const cands = [];
   let fallback = null; // 均一な点が無いとき用
-  for (let t = 0; t < 140 && cands.length < 18; t++) {
+  for (let t = 0; t < 200 && cands.length < 24; t++) {
     const cx = x0 + ((Math.random() * (x1 - x0)) | 0);
     const cy = y0 + ((Math.random() * (y1 - y0)) | 0);
     const st = patchStat(data, w, h, cx, cy, R);
@@ -248,12 +279,21 @@ function chooseTarget(data, w, h) {
     if (isExtremeFlat(st.r, st.g, st.b)) continue; // 白/黒べた塗りは出題しない
     cands.push({ cx, cy, ...st, interest: colorInterest(st.r, st.g, st.b) });
   }
+
+  // 既出の色/位置(1枚モード)を避けるための前計算
+  const avoidLabs = avoid && avoid.answers ? avoid.answers.map((a) => rgbToLab(a[0], a[1], a[2])) : null;
+  const avoidPts = avoid && avoid.points ? avoid.points : null;
+
   let pick = null;
   if (cands.length) {
-    // interest で重み付けランダム抽選（鮮やかな色が選ばれやすい）
-    const total = cands.reduce((a, c) => a + c.interest, 0);
-    let r = Math.random() * total;
-    for (const c of cands) { r -= c.interest; if (r <= 0) { pick = c; break; } }
+    // interest × 散らし重みで抽選（鮮やか＆既出と違う色・位置が選ばれやすい）
+    const weights = cands.map((c) =>
+      c.interest * spreadFactor(c.cx, c.cy, c.r, c.g, c.b, w, h, avoidLabs, avoidPts));
+    const total = weights.reduce((a, x) => a + x, 0);
+    if (total > 0) {
+      let r = Math.random() * total;
+      for (let i = 0; i < cands.length; i++) { r -= weights[i]; if (r <= 0) { pick = cands[i]; break; } }
+    }
     if (!pick) pick = cands[cands.length - 1];
   } else {
     pick = fallback; // 全部が白黒/不均一なら妥協
@@ -389,6 +429,15 @@ async function loadNextQuestion() {
   els['round-label'].textContent = `第 ${G.current + 1} / ${G.rounds} 問`;
   els['round-bar'].style.width = (G.current / G.rounds * 100) + '%';
 
+  // 1枚モード: 既に解析済みの画像があれば、同じ画像から新しい出題点を選ぶだけ
+  if (G.source === 'single' && G.singleImage) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const q = buildQuestion(G.singleImage);
+      if (q) return activateQuestion(q, token);
+    }
+    G.singleImage = null; // この画像から点が選べない→新しい画像へフォールバック
+  }
+
   for (let attempt = 0; attempt < 8; attempt++) {
     if (token !== G.loadToken) return; // 別の読み込みが始まった
     let info;
@@ -401,23 +450,46 @@ async function loadNextQuestion() {
       return;
     }
 
+    let an;
     try {
-      const q = await prepareQuestion(info);
-      if (token !== G.loadToken) return;
-      if (!q) continue; // 解析に失敗→次の画像へ
-      G.q = q;
-      // ランダムな初期色（中間的なところから）
-      G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
-      els['loading'].classList.add('hidden');
-      els['btn-submit'].disabled = false;
-      rerenderColor();
-      return;
+      an = await analyzeImage(info);
     } catch (e) {
-      // 画像読み込み失敗→次へ
-      continue;
+      continue; // 画像読み込み失敗→次へ
     }
+    if (token !== G.loadToken) return;
+    if (!an) continue; // 解析に失敗→次の画像へ
+
+    const q = buildQuestion(an);
+    if (!q) continue; // 出題点が選べない→次の画像へ
+    if (G.source === 'single') G.singleImage = an; // 以降の問はこの画像から出題
+    return activateQuestion(q, token);
   }
   els['loading'].textContent = '使える画像が見つかりませんでした。もう一度お試しを。';
+}
+
+// できあがった1問を画面に反映して操作可能にする
+function activateQuestion(q, token) {
+  if (token !== G.loadToken) return; // 別の読み込みが始まっていたら破棄
+  G.q = q;
+  // 1枚モードでは出した色・位置を覚えておき、次問でそこから離す
+  if (G.source === 'single') {
+    G.usedAnswers.push(q.answer);
+    G.usedPoints.push({ nx: q.target.nx, ny: q.target.ny });
+  }
+  setInitialGuess();
+  els['loading'].classList.add('hidden');
+  els['btn-submit'].disabled = false;
+  rerenderColor();
+}
+
+// 新しい問の初期色: 前回決定した色を引き継ぐ。まだ無い(初回)ならランダム。
+function setInitialGuess() {
+  if (G.lastGuess) {
+    const [h, s, v] = rgbToHsv(...G.lastGuess);
+    G.guess = { h, s, v };
+  } else {
+    G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
+  }
 }
 
 function loadImage(url) {
@@ -429,7 +501,9 @@ function loadImage(url) {
   });
 }
 
-async function prepareQuestion(info) {
+// 画像を読み込み、色解析用データまで用意する(出題点はまだ選ばない)。
+// 1枚モードではこの結果を使い回し、buildQuestion で毎問ちがう点を選ぶ。
+async function analyzeImage(info) {
   const img = await loadImage(info.url);
   const natW = img.naturalWidth, natH = img.naturalHeight;
   if (!natW || !natH) return null;
@@ -448,22 +522,8 @@ async function prepareQuestion(info) {
   } catch (e) {
     return null; // 万一の汚染対策
   }
-  const target = chooseTarget(data, aw, ah);
-  if (!target) return null;
-
-  // 表示サイズを計算
-  const stageW = els['stage'].clientWidth || 520;
-  const maxW = clamp(stageW, 240, 620);
-  const maxH = 520;
-  const dscale = Math.min(maxW / natW, maxH / natH, 1.4);
-  const display = { w: Math.round(natW * dscale), h: Math.round(natH * dscale) };
-
-  els['photo'].src = info.url;
-  els['photo'].style.width = display.w + 'px';
-  els['photo'].style.height = display.h + 'px';
-
   return {
-    img, natW, natH, target, answer: target.answer, display,
+    img, natW, natH, data, aw, ah,
     source: {
       id: info.id || null,
       name: info.name || null,
@@ -479,6 +539,32 @@ async function prepareQuestion(info) {
       metadataPath: info.metadataPath || null,
     },
   };
+}
+
+// 解析済み画像から1問分(出題点＋表示サイズ)を作る
+function buildQuestion(an) {
+  // 1枚モードでは既出の色・位置を避けて散らす
+  const avoid = G.source === 'single' ? { answers: G.usedAnswers, points: G.usedPoints } : null;
+  const target = chooseTarget(an.data, an.aw, an.ah, avoid);
+  if (!target) return null;
+  const display = applyDisplay(an);
+  return {
+    img: an.img, natW: an.natW, natH: an.natH,
+    target, answer: target.answer, display, source: an.source,
+  };
+}
+
+// 表示サイズを計算して <img> に反映
+function applyDisplay(an) {
+  const stageW = els['stage'].clientWidth || 520;
+  const maxW = clamp(stageW, 240, 620);
+  const maxH = 520;
+  const dscale = Math.min(maxW / an.natW, maxH / an.natH, 1.4);
+  const display = { w: Math.round(an.natW * dscale), h: Math.round(an.natH * dscale) };
+  els['photo'].src = an.source.url;
+  els['photo'].style.width = display.w + 'px';
+  els['photo'].style.height = display.h + 'px';
+  return display;
 }
 
 function ratingMessage(pct) {
@@ -664,6 +750,7 @@ async function savePlayHistory(avg, grade) {
     endedAt,
     rounds: G.rounds,
     mode: G.mode,
+    source: G.source,
     retryColor: G.retryColor,
     averagePct: avg,
     grade,
@@ -779,13 +866,14 @@ function buildHistoryCard(it) {
   body.className = 'hist-body';
   const pct = typeof it.averagePct === 'number' ? formatPct(it.averagePct) : '--';
   const played = it.playedRounds || it.rounds || 0;
+  const sourceTag = it.source === 'single' ? ' ・ 1枚' : '';
   body.innerHTML =
     '<div class="hist-top">' +
       `<span class="hist-grade">${it.grade || '–'}</span>` +
       `<span class="hist-pct">${pct}<i>%</i></span>` +
     '</div>' +
     '<div class="hist-meta">' +
-      `<span class="hist-mode">${modeLabel(it.mode)} ・ ${played}問</span>` +
+      `<span class="hist-mode">${modeLabel(it.mode)} ・ ${played}問${sourceTag}</span>` +
       `<span class="hist-date">${formatDateTime(it.endedAt || it.startedAt)}</span>` +
     '</div>';
 
@@ -802,9 +890,14 @@ function startGame() {
   const settings = currentSettings();
   G.rounds = Number(settings.rounds) || 10;
   G.mode = settings.mode;
+  G.source = settings.source;
   G.retryColor = settings.retryColor;
   G.current = 0;
   G.results = [];
+  G.lastGuess = null;    // 初回はランダム初期色から
+  G.singleImage = null;  // 1枚モードの画像は開始時に選び直す
+  G.usedAnswers = [];
+  G.usedPoints = [];
   G.sessionStartedAt = new Date().toISOString();
   showScreen('screen-game');
   els['score-mini'].textContent = formatPct(0);
@@ -825,7 +918,7 @@ function bindEvents() {
   els['btn-hint'].addEventListener('click', showHint);
   els['overlay'].addEventListener('click', toggleAnswerMarker);
   els['zoom'].addEventListener('click', toggleAnswerMarker);
-  ['opt-rounds', 'opt-mode', 'opt-retry-keep'].forEach((id) => {
+  ['opt-rounds', 'opt-mode', 'opt-source', 'opt-retry-keep'].forEach((id) => {
     els[id].addEventListener('change', saveSettings);
   });
 
@@ -887,8 +980,9 @@ async function init() {
   const qs = new URLSearchParams(location.search);
   if (qs.has('rounds')) els['opt-rounds'].value = qs.get('rounds');
   if (qs.has('mode')) els['opt-mode'].value = qs.get('mode');
+  if (qs.has('source')) els['opt-source'].value = qs.get('source');
   if (qs.has('retryColor')) els['opt-retry-keep'].checked = qs.get('retryColor') === 'keep';
-  if (qs.has('rounds') || qs.has('mode') || qs.has('retryColor')) saveSettings();
+  if (qs.has('rounds') || qs.has('mode') || qs.has('source') || qs.has('retryColor')) saveSettings();
   if (qs.has('auto')) startGame();
 }
 

@@ -182,6 +182,7 @@ function summarizeEntry(e) {
     rounds: e.rounds || results.length,
     playedRounds: results.length,
     mode: e.mode || null,
+    source: e.source || null,
     retryColor: e.retryColor || null,
     averagePct: typeof e.averagePct === 'number' ? e.averagePct : null,
     grade: e.grade || null,
