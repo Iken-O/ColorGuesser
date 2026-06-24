@@ -76,12 +76,12 @@
           <input type="range" id="sl-h" min="0" max="360" value="0" class="hue" />
         </label>
         <label class="slider">
-          <span class="slabel">彩度 S <b id="val-s">0</b></span>
-          <input type="range" id="sl-s" min="0" max="100" value="0" />
+          <span class="slabel">彩度 S <b id="val-s">40</b></span>
+          <input type="range" id="sl-s" min="0" max="100" value="40" />
         </label>
         <label class="slider">
-          <span class="slabel">明度 L <b id="val-l">50</b></span>
-          <input type="range" id="sl-l" min="0" max="100" value="50" />
+          <span class="slabel">明度 V <b id="val-v">70</b></span>
+          <input type="range" id="sl-v" min="0" max="100" value="70" />
         </label>
 
         <div class="picker-foot">
@@ -109,7 +109,12 @@
             <div class="acc-num"><span id="acc-pct">0</span><i>%</i></div>
             <div class="acc-msg" id="acc-msg"></div>
           </div>
-          <button id="btn-next" class="primary">次へ →</button>
+          <div id="hint-box" class="hint-box hidden"></div>
+          <div class="result-btns">
+            <button id="btn-hint" class="ghost">💡 ヒント</button>
+            <button id="btn-retry" class="ghost">↺ 再チェック</button>
+            <button id="btn-next" class="primary">次へ →</button>
+          </div>
         </div>
       </div>
     </div>

@@ -16,33 +16,34 @@ const ANALYSIS_MAX = 1200;  // 色解析用キャンバスの最大辺
 // =========================================================================
 // 色変換ユーティリティ
 // =========================================================================
-function hslToRgb(h, s, l) {
-  h /= 360; s /= 100; l /= 100;
-  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const hue = (t) => {
-    if (t < 0) t += 1; if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  return [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)].map((x) => Math.round(x * 255));
+// HSV(0-360,0-100,0-100) <-> RGB(0-255)
+function hsvToRgb(h, s, v) {
+  s /= 100; v /= 100;
+  const c = v * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) [r, g, b] = [c, x, 0];
+  else if (hp < 2) [r, g, b] = [x, c, 0];
+  else if (hp < 3) [r, g, b] = [0, c, x];
+  else if (hp < 4) [r, g, b] = [0, x, c];
+  else if (hp < 5) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255].map((n) => Math.round(n));
 }
-function rgbToHsl(r, g, b) {
+function rgbToHsv(r, g, b) {
   r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h = 0, s = 0; const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
     else if (max === g) h = (b - r) / d + 2;
     else h = (r - g) / d + 4;
-    h /= 6;
+    h *= 60; if (h < 0) h += 360;
   }
-  return [Math.round(h * 360), Math.round(s * 100), Math.round(l * 100)];
+  const s = max === 0 ? 0 : d / max;
+  return [Math.round(h), Math.round(s * 100), Math.round(max * 100)];
 }
 const toHex2 = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
 const rgbToHex = (r, g, b) => ('#' + toHex2(r) + toHex2(g) + toHex2(b)).toUpperCase();
@@ -121,8 +122,10 @@ const G = {
   results: [],       // {answer:[r,g,b], guess:[r,g,b], pct, url}
   // 出題中の1問
   q: null,           // {img, natW, natH, target:{nx,ny}, answer:[r,g,b], display:{w,h}}
-  guess: { h: 0, s: 0, l: 50 },
+  guess: { h: 0, s: 40, v: 70 },
   revealed: false,
+  practice: false,   // 再チェック中(採点に含めない)
+  lastGuess: null,   // 直近に決定した色 [r,g,b]
   loadToken: 0,
 };
 
@@ -132,10 +135,10 @@ function cacheEls() {
     'opt-rounds', 'opt-mode', 'btn-start', 'lib-stats',
     'round-label', 'round-bar', 'score-mini',
     'photo', 'overlay', 'zoom', 'loading', 'stage',
-    'swatch-now', 'sl-h', 'sl-s', 'sl-l', 'val-h', 'val-s', 'val-l',
+    'swatch-now', 'sl-h', 'sl-s', 'sl-v', 'val-h', 'val-s', 'val-v',
     'native', 'hex', 'btn-submit',
     'result', 'cmp-answer', 'cmp-guess', 'cmp-answer-hex', 'cmp-guess-hex',
-    'acc-pct', 'acc-msg', 'btn-next',
+    'acc-pct', 'acc-msg', 'hint-box', 'btn-hint', 'btn-retry', 'btn-next',
     'final-pct', 'final-grade', 'final-list', 'btn-again',
   ].forEach((id) => { els[id] = $(id); });
 }
@@ -170,32 +173,59 @@ function patchStat(data, w, h, cx, cy, R) {
   return { r: Math.round(mr), g: Math.round(mg), b: Math.round(mb), variance, n };
 }
 
+// 色の「面白さ」: 鮮やか＆中間調を高く、白黒灰を低く
+function colorInterest(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const chroma = (max - min) / 255;        // 0(灰)〜1(鮮やか)
+  const L = (max + min) / 510;             // 0(黒)〜1(白)
+  const mid = 1 - Math.abs(L - 0.5) * 2;   // 中間調ほど1
+  return 0.12 + chroma * 1.0 + mid * 0.18;
+}
+// 白/黒のべた塗り(無彩色の極端)か
+function isExtremeFlat(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const chroma = (max - min) / 255, L = (max + min) / 510;
+  return chroma < 0.06 && (L > 0.9 || L < 0.07);
+}
+
 function chooseTarget(data, w, h) {
   const R = Math.max(2, Math.round(MARKER_NORM * Math.min(w, h)));
   const m = ZOOM_WIN_NORM / 2 + 0.01; // 拡大窓が画像内に収まるよう余白
   const x0 = Math.floor(w * m), x1 = Math.ceil(w * (1 - m));
   const y0 = Math.floor(h * m), y1 = Math.ceil(h * (1 - m));
-  let best = null;
-  for (let t = 0; t < 60; t++) {
+  const cands = [];
+  let fallback = null; // 均一な点が無いとき用
+  for (let t = 0; t < 140 && cands.length < 18; t++) {
     const cx = x0 + ((Math.random() * (x1 - x0)) | 0);
     const cy = y0 + ((Math.random() * (y1 - y0)) | 0);
     const st = patchStat(data, w, h, cx, cy, R);
     if (!st) continue;
-    if (best === null || st.variance < best.variance) best = { cx, cy, ...st };
-    if (st.variance < 80) { best = { cx, cy, ...st }; break; } // 十分均一なら採用
+    if (st.variance > 120) { // 均一でない→最後の保険として保持
+      if (!fallback || st.variance < fallback.variance) fallback = { cx, cy, ...st };
+      continue;
+    }
+    if (isExtremeFlat(st.r, st.g, st.b)) continue; // 白/黒べた塗りは出題しない
+    cands.push({ cx, cy, ...st, interest: colorInterest(st.r, st.g, st.b) });
   }
-  if (!best) return null;
-  return {
-    nx: best.cx / w, ny: best.cy / h,
-    answer: [best.r, best.g, best.b],
-  };
+  let pick = null;
+  if (cands.length) {
+    // interest で重み付けランダム抽選（鮮やかな色が選ばれやすい）
+    const total = cands.reduce((a, c) => a + c.interest, 0);
+    let r = Math.random() * total;
+    for (const c of cands) { r -= c.interest; if (r <= 0) { pick = c; break; } }
+    if (!pick) pick = cands[cands.length - 1];
+  } else {
+    pick = fallback; // 全部が白黒/不均一なら妥協
+  }
+  if (!pick) return null;
+  return { nx: pick.cx / w, ny: pick.cy / h, answer: [pick.r, pick.g, pick.b] };
 }
 
 // =========================================================================
 // 描画
 // =========================================================================
 function currentGuessRgb() {
-  return hslToRgb(G.guess.h, G.guess.s, G.guess.l);
+  return hsvToRgb(G.guess.h, G.guess.s, G.guess.v);
 }
 
 function drawMarker(ctx, x, y, r, guessRgb, hollow) {
@@ -269,16 +299,17 @@ function renderGuessUi() {
   if (document.activeElement !== els['hex']) els['hex'].value = hex;
   els['val-h'].textContent = G.guess.h;
   els['val-s'].textContent = G.guess.s;
-  els['val-l'].textContent = G.guess.l;
+  els['val-v'].textContent = G.guess.v;
   els['sl-h'].value = G.guess.h;
   els['sl-s'].value = G.guess.s;
-  els['sl-l'].value = G.guess.l;
-  // S/L スライダーの背景を現在の色に合わせる
-  const { h, s, l } = G.guess;
+  els['sl-v'].value = G.guess.v;
+  // S/V スライダーの背景を現在の色に合わせる
+  const { h, s, v } = G.guess;
+  const css = (hh, ss, vv) => `rgb(${hsvToRgb(hh, ss, vv).join(',')})`;
   els['sl-s'].style.background =
-    `linear-gradient(90deg, hsl(${h},0%,${l}%), hsl(${h},100%,${l}%))`;
-  els['sl-l'].style.background =
-    `linear-gradient(90deg, #000, hsl(${h},${s}%,50%), #fff)`;
+    `linear-gradient(90deg, ${css(h, 0, v)}, ${css(h, 100, v)})`;
+  els['sl-v'].style.background =
+    `linear-gradient(90deg, #000, ${css(h, s, 100)})`;
 }
 
 function rerenderColor() {
@@ -292,8 +323,10 @@ function rerenderColor() {
 async function loadNextQuestion() {
   const token = ++G.loadToken;
   G.revealed = false;
+  G.practice = false;
   G.q = null;
   els['result'].classList.add('hidden');
+  els['hint-box'].classList.add('hidden');
   els['btn-submit'].classList.remove('hidden');
   els['btn-submit'].disabled = true;
   els['loading'].classList.remove('hidden');
@@ -321,8 +354,8 @@ async function loadNextQuestion() {
       if (token !== G.loadToken) return;
       if (!q) continue; // 解析に失敗→次の画像へ
       G.q = q;
-      // ランダムな初期色（中性に近いところから）
-      G.guess = { h: (Math.random() * 360) | 0, s: 30, l: 50 };
+      // ランダムな初期色（中間的なところから）
+      G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
       els['loading'].classList.add('hidden');
       els['btn-submit'].disabled = false;
       rerenderColor();
@@ -395,7 +428,15 @@ function submitGuess() {
   const answer = G.q.answer;
   const pct = accuracyPercent(answer, guess);
   G.revealed = true;
-  G.results.push({ answer, guess, pct });
+  G.lastGuess = guess;
+
+  // 採点対象は最初の1回だけ。再チェックは記録しない。
+  if (!G.practice) {
+    G.results.push({ answer, guess, pct });
+    const total = G.results.reduce((a, r) => a + r.pct, 0);
+    els['score-mini'].textContent = Math.round(total / G.results.length);
+    els['round-bar'].style.width = ((G.current + 1) / G.rounds * 100) + '%';
+  }
 
   // マーカーを答え合わせ表示に
   renderOverlay();
@@ -406,17 +447,73 @@ function submitGuess() {
   els['cmp-answer-hex'].textContent = rgbToHex(...answer);
   els['cmp-guess-hex'].textContent = rgbToHex(...guess);
   els['acc-pct'].textContent = pct;
-  els['acc-msg'].textContent = ratingMessage(pct);
+  els['acc-msg'].textContent = ratingMessage(pct) + (G.practice ? '（採点対象外）' : '');
 
+  els['hint-box'].classList.add('hidden');
   els['btn-submit'].classList.add('hidden');
   els['result'].classList.remove('hidden');
 
-  const total = G.results.reduce((a, r) => a + r.pct, 0);
-  els['score-mini'].textContent = Math.round(total / G.results.length);
-  els['round-bar'].style.width = ((G.current + 1) / G.rounds * 100) + '%';
-
   els['btn-next'].textContent = (G.current + 1 >= G.rounds) ? '結果を見る →' : '次へ →';
   els['btn-next'].focus();
+}
+
+// 同じ場所をもう一度（採点に含めない）
+function retryQuestion() {
+  if (!G.q) return;
+  G.practice = true;
+  G.revealed = false;
+  els['result'].classList.add('hidden');
+  els['hint-box'].classList.add('hidden');
+  els['btn-submit'].classList.remove('hidden');
+  els['btn-submit'].disabled = false;
+  G.guess = { h: (Math.random() * 360) | 0, s: 40, v: 70 };
+  rerenderColor();
+}
+
+// 色相のおおまかな名前
+function hueName(h) {
+  h = ((h % 360) + 360) % 360;
+  const table = [
+    [15, '赤'], [45, '橙'], [65, '黄'], [90, '黄緑'], [150, '緑'],
+    [190, '青緑'], [210, '水色'], [250, '青'], [280, '青紫'], [310, '紫'], [345, '赤紫'],
+  ];
+  for (const [lim, name] of table) if (h < lim) return name;
+  return '赤';
+}
+
+// 直近の回答が正解に対してどうズレているかを言葉で出す
+function showHint() {
+  if (!G.lastGuess || !G.q) return;
+  const [ah, as, av] = rgbToHsv(...G.q.answer);
+  const [gh, gs, gv] = rgbToHsv(...G.lastGuess);
+  const items = [];
+
+  // 明度 V
+  const dv = gv - av;
+  if (Math.abs(dv) > 8) items.push({ mag: Math.abs(dv),
+    text: dv > 0 ? '💡 明るすぎ → もう少し暗く' : '💡 暗すぎ → もう少し明るく' });
+
+  // 彩度 S
+  const ds = gs - as;
+  if (Math.abs(ds) > 8) items.push({ mag: Math.abs(ds),
+    text: ds > 0 ? '💧 鮮やかすぎ → くすませる' : '💧 彩度が足りない → 鮮やかに' });
+
+  // 色相 H（両方ある程度色がある時だけ）
+  if (as > 12 && gs > 12) {
+    let dh = ((ah - gh + 540) % 360) - 180; // 正:正解は時計回り側
+    if (Math.abs(dh) > 10) items.push({ mag: Math.abs(dh) / 2,
+      text: `🎨 色相がズレ → もっと「${hueName(ah)}」寄りに` });
+  }
+
+  items.sort((a, b) => b.mag - a.mag);
+  let html;
+  if (!items.length) {
+    html = '<b>ほぼ完璧！</b> ごく微調整でOK 👌';
+  } else {
+    html = '<b>ヒント</b><ul>' + items.map((i) => `<li>${i.text}</li>`).join('') + '</ul>';
+  }
+  els['hint-box'].innerHTML = html;
+  els['hint-box'].classList.remove('hidden');
 }
 
 function nextQuestion() {
@@ -477,19 +574,19 @@ function bindEvents() {
   els['btn-again'].addEventListener('click', () => showScreen('screen-start'));
   els['btn-submit'].addEventListener('click', submitGuess);
   els['btn-next'].addEventListener('click', nextQuestion);
+  els['btn-retry'].addEventListener('click', retryQuestion);
+  els['btn-hint'].addEventListener('click', showHint);
 
   els['sl-h'].addEventListener('input', (e) => { G.guess.h = +e.target.value; rerenderColor(); });
   els['sl-s'].addEventListener('input', (e) => { G.guess.s = +e.target.value; rerenderColor(); });
-  els['sl-l'].addEventListener('input', (e) => { G.guess.l = +e.target.value; rerenderColor(); });
+  els['sl-v'].addEventListener('input', (e) => { G.guess.v = +e.target.value; rerenderColor(); });
 
-  els['native'].addEventListener('input', (e) => {
-    const rgb = hexToRgb(e.target.value);
-    if (rgb) { const [h, s, l] = rgbToHsl(...rgb); G.guess = { h, s, l }; rerenderColor(); }
-  });
-  els['hex'].addEventListener('input', (e) => {
-    const rgb = hexToRgb(e.target.value);
-    if (rgb) { const [h, s, l] = rgbToHsl(...rgb); G.guess = { h, s, l }; rerenderColor(); }
-  });
+  const setFromHex = (val) => {
+    const rgb = hexToRgb(val);
+    if (rgb) { const [h, s, v] = rgbToHsv(...rgb); G.guess = { h, s, v }; rerenderColor(); }
+  };
+  els['native'].addEventListener('input', (e) => setFromHex(e.target.value));
+  els['hex'].addEventListener('input', (e) => setFromHex(e.target.value));
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;

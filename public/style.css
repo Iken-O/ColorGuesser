@@ -118,7 +118,21 @@ input[type=range]::-moz-range-thumb{
 }
 
 /* 結果 */
-.result{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:14px;}
+.result{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:12px;}
+.result-btns{display:flex;gap:8px;align-items:center;}
+.result-btns .primary{margin-left:auto;}
+button.ghost{
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:12px;padding:11px 12px;font-size:.9rem;font-weight:700;cursor:pointer;
+  transition:filter .15s ease;
+}
+button.ghost:hover{filter:brightness(1.18);}
+.hint-box{
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;font-size:.9rem;line-height:1.7;
+}
+.hint-box ul{margin:6px 0 0;padding-left:1.2em;}
+.hint-box li{margin:3px 0;}
 .compare{display:flex;gap:14px;}
 .cmp{flex:1;text-align:center;font-size:.8rem;color:var(--muted);}
 .cmp-sw{height:54px;border-radius:10px;border:1px solid var(--line);margin-bottom:6px;}
