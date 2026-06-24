@@ -41,19 +41,31 @@ button.big{padding:16px 34px;font-size:1.15rem;border-radius:14px;}
 
 /* ---- スタート画面 ---- */
 #screen-start{text-align:center;padding-top:6vh;}
-.options{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin:0 0 28px;}
+.options{
+  display:flex;flex-direction:column;gap:16px;text-align:left;
+  max-width:420px;margin:0 auto 28px;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  padding:20px;box-shadow:var(--shadow);
+}
 .opt{display:flex;flex-direction:column;gap:6px;text-align:left;font-size:.85rem;color:var(--muted);}
 .opt select{
-  background:var(--panel2);color:var(--text);border:1px solid var(--line);
-  border-radius:10px;padding:10px 12px;font-size:.95rem;min-width:280px;
+  width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:10px;padding:10px 12px;font-size:.95rem;
 }
 .checkline{
-  min-width:280px;display:flex;align-items:center;gap:10px;background:var(--panel2);
+  width:100%;display:flex;align-items:center;gap:10px;background:var(--panel2);
   color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
   font-size:.95rem;cursor:pointer;
 }
 .checkline input{width:18px;height:18px;accent-color:var(--accent);}
 #lib-stats{margin-top:18px;}
+
+/* スタート画面の「最近のプレイ」プレビュー */
+.start-history{max-width:760px;margin:30px auto 0;text-align:left;
+  border-top:1px solid var(--line);padding-top:22px;}
+.sh-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.sh-head h2{font-size:1.1rem;margin:0;}
+.sh-recent{margin-top:14px;}
 
 /* ---- ゲーム画面 ---- */
 .game-head{display:flex;align-items:center;gap:18px;margin-bottom:16px;}
@@ -176,3 +188,38 @@ button.ghost:hover{filter:brightness(1.18);}
 .final-list .li-sw{width:26px;height:26px;border-radius:6px;border:1px solid var(--line);}
 .final-list .li-arrow{color:var(--muted);}
 .final-list .li-pct{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums;}
+
+/* ---- 踏破履歴画面 ---- */
+.hist-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:6px;}
+.hist-head h1{margin:0;}
+.hist-summary{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:.95rem;margin:6px 0 20px;}
+.hist-summary b{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.1rem;margin-left:2px;}
+.hist-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;}
+.hist-card{
+  display:flex;flex-direction:column;background:var(--panel);
+  border:1px solid var(--line);border-left:4px solid var(--line);
+  border-radius:14px;overflow:hidden;box-shadow:var(--shadow);
+}
+.hist-palette{display:flex;height:48px;background:#000;}
+.hist-bar{position:relative;flex:1;min-width:0;}
+.hist-bar-guess{position:absolute;left:0;right:0;bottom:0;height:38%;}
+.hist-body{display:flex;flex-direction:column;gap:8px;padding:12px 14px;}
+.hist-top{display:flex;align-items:baseline;justify-content:space-between;}
+.hist-grade{font-size:1.7rem;font-weight:900;line-height:1;}
+.hist-pct{font-size:1.5rem;font-weight:900;font-variant-numeric:tabular-nums;color:var(--text);}
+.hist-pct i{font-size:.8rem;font-style:normal;color:var(--muted);margin-left:2px;}
+.hist-meta{display:flex;flex-direction:column;gap:2px;font-size:.82rem;color:var(--muted);}
+.hist-date{font-variant-numeric:tabular-nums;}
+
+/* グレード別のテーマ色(カードの左ライン＆ランク表記) */
+.hist-card.tier-S{border-left-color:#ffd34d;}
+.hist-card.tier-S .hist-grade{color:#ffd34d;}
+.hist-card.tier-A{border-left-color:#52d6a8;}
+.hist-card.tier-A .hist-grade{color:#52d6a8;}
+.hist-card.tier-B{border-left-color:#6c8cff;}
+.hist-card.tier-B .hist-grade{color:#6c8cff;}
+.hist-card.tier-C{border-left-color:#9aa0b0;}
+.hist-card.tier-C .hist-grade{color:#cfd3dd;}
+.hist-card.tier-D{border-left-color:#f06c6c;}
+.hist-card.tier-D .hist-grade{color:#f06c6c;}
+.hist-card.tier-none .hist-grade{color:var(--muted);}

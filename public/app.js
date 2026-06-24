@@ -136,8 +136,8 @@ const G = {
 
 const els = {};
 function cacheEls() {
-  ['screen-start', 'screen-game', 'screen-end',
-    'opt-rounds', 'opt-mode', 'opt-retry-keep', 'btn-start', 'lib-stats',
+  ['screen-start', 'screen-game', 'screen-end', 'screen-history',
+    'opt-rounds', 'opt-mode', 'opt-retry-keep', 'btn-start', 'btn-history', 'lib-stats',
     'round-label', 'round-bar', 'score-mini',
     'photo', 'overlay', 'zoom', 'loading', 'stage',
     'swatch-now', 'sl-h', 'sl-s', 'sl-v', 'val-h', 'val-s', 'val-v',
@@ -145,13 +145,16 @@ function cacheEls() {
     'result', 'cmp-answer', 'cmp-guess', 'cmp-answer-hex', 'cmp-guess-hex',
     'acc-pct', 'acc-msg', 'hint-box', 'btn-hint', 'btn-retry', 'btn-next',
     'final-pct', 'final-grade', 'final-list', 'btn-again',
+    'btn-history-back', 'hist-summary', 'hist-grid', 'hist-empty',
+    'start-history', 'sh-summary', 'sh-recent',
   ].forEach((id) => { els[id] = $(id); });
 }
 
 function showScreen(name) {
-  ['screen-start', 'screen-game', 'screen-end'].forEach((s) => {
+  ['screen-start', 'screen-game', 'screen-end', 'screen-history'].forEach((s) => {
     els[s].classList.toggle('hidden', s !== name);
   });
+  if (name === 'screen-start') refreshStartHistory(); // 戻るたびに最新の履歴へ更新
 }
 
 function currentSettings() {
@@ -677,6 +680,121 @@ async function savePlayHistory(avg, grade) {
 }
 
 // =========================================================================
+// 踏破履歴画面
+// =========================================================================
+const MODE_LABELS = { blend: 'ブレンド', easy: 'むずかしい' };
+const modeLabel = (m) => MODE_LABELS[m] || m || '—';
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+const RECENT_ON_START = 3; // スタート画面に出す直近件数
+
+async function loadHistory() {
+  try {
+    const res = await fetch('/api/history', { cache: 'no-store' });
+    const data = await res.json();
+    return data.ok && Array.isArray(data.items) ? data.items : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderSummaryInto(el, items) {
+  const scored = items.filter((it) => typeof it.averagePct === 'number');
+  const totalRounds = items.reduce((a, it) => a + (it.playedRounds || 0), 0);
+  const best = scored.length ? Math.max(...scored.map((it) => it.averagePct)) : null;
+  const avg = scored.length
+    ? scored.reduce((a, it) => a + it.averagePct, 0) / scored.length : null;
+  el.innerHTML =
+    `<span>総プレイ <b>${items.length}</b></span>` +
+    `<span>総問題数 <b>${totalRounds}</b></span>` +
+    (best != null ? `<span>最高 <b>${formatPct(best)}%</b></span>` : '') +
+    (avg != null ? `<span>平均 <b>${formatPct(Math.round(avg * 10) / 10)}%</b></span>` : '');
+}
+
+// スタート画面の「最近のプレイ」プレビュー(統計＋直近数件)。履歴が無ければ非表示。
+async function refreshStartHistory() {
+  const items = await loadHistory();
+  if (!items.length) {
+    els['start-history'].classList.add('hidden');
+    return;
+  }
+  els['start-history'].classList.remove('hidden');
+  renderSummaryInto(els['sh-summary'], items);
+  els['sh-recent'].innerHTML = '';
+  for (const it of items.slice(0, RECENT_ON_START)) {
+    els['sh-recent'].appendChild(buildHistoryCard(it));
+  }
+}
+
+// 全履歴ページ
+async function showHistory() {
+  els['hist-summary'].innerHTML = '';
+  els['hist-grid'].innerHTML = '';
+  els['hist-empty'].classList.add('hidden');
+  showScreen('screen-history');
+  renderHistory(await loadHistory());
+}
+
+function renderHistory(items) {
+  const has = items.length > 0;
+  els['hist-empty'].classList.toggle('hidden', has);
+  els['hist-grid'].classList.toggle('hidden', !has);
+  if (has) renderSummaryInto(els['hist-summary'], items);
+  else els['hist-summary'].innerHTML = '';
+  els['hist-grid'].innerHTML = '';
+  for (const it of items) els['hist-grid'].appendChild(buildHistoryCard(it));
+}
+
+function buildHistoryCard(it) {
+  const card = document.createElement('div');
+  card.className = `hist-card tier-${it.grade || 'none'}`;
+
+  // 色パレット帯(上=正解 / 下=あなたの回答)。色当てゲームならではの「その回の見た目」
+  const palette = document.createElement('div');
+  palette.className = 'hist-palette';
+  (it.palette || []).forEach((p) => {
+    const bar = document.createElement('div');
+    bar.className = 'hist-bar';
+    bar.style.background = p.answer || '#3a3f4b';
+    if (p.guess) {
+      const g = document.createElement('span');
+      g.className = 'hist-bar-guess';
+      g.style.background = p.guess;
+      bar.appendChild(g);
+    }
+    if (p.pct != null) {
+      bar.title = `正解 ${p.answer || '?'} / あなた ${p.guess || '?'}　${formatPct(p.pct)}%`;
+    }
+    palette.appendChild(bar);
+  });
+
+  const body = document.createElement('div');
+  body.className = 'hist-body';
+  const pct = typeof it.averagePct === 'number' ? formatPct(it.averagePct) : '--';
+  const played = it.playedRounds || it.rounds || 0;
+  body.innerHTML =
+    '<div class="hist-top">' +
+      `<span class="hist-grade">${it.grade || '–'}</span>` +
+      `<span class="hist-pct">${pct}<i>%</i></span>` +
+    '</div>' +
+    '<div class="hist-meta">' +
+      `<span class="hist-mode">${modeLabel(it.mode)} ・ ${played}問</span>` +
+      `<span class="hist-date">${formatDateTime(it.endedAt || it.startedAt)}</span>` +
+    '</div>';
+
+  card.appendChild(palette);
+  card.appendChild(body);
+  return card;
+}
+
+// =========================================================================
 // 開始
 // =========================================================================
 function startGame() {
@@ -698,6 +816,8 @@ function startGame() {
 // =========================================================================
 function bindEvents() {
   els['btn-start'].addEventListener('click', startGame);
+  els['btn-history'].addEventListener('click', showHistory);
+  els['btn-history-back'].addEventListener('click', () => showScreen('screen-start'));
   els['btn-again'].addEventListener('click', () => showScreen('screen-start'));
   els['btn-submit'].addEventListener('click', submitGuess);
   els['btn-next'].addEventListener('click', nextQuestion);
@@ -721,6 +841,11 @@ function bindEvents() {
   els['hex'].addEventListener('input', (e) => setFromHex(e.target.value));
 
   document.addEventListener('keydown', (e) => {
+    // 履歴画面は Enter / Esc どちらでもスタートへ戻る
+    if (!els['screen-history'].classList.contains('hidden')) {
+      if (e.key === 'Enter' || e.key === 'Escape') showScreen('screen-start');
+      return;
+    }
     if (e.key !== 'Enter') return;
     if (!els['screen-game'].classList.contains('hidden')) {
       if (G.revealed) nextQuestion();
@@ -755,6 +880,8 @@ async function init() {
     const s = await res.json();
     if (s.ok) els['lib-stats'].textContent = `ライブラリ: ${s.folders.toLocaleString()} 件`;
   } catch { /* noop */ }
+
+  refreshStartHistory(); // 初回表示時にスタート画面のプレビューを読み込む
 
   // URL で初期設定＆自動開始 (例: ?rounds=10&mode=blend&auto=1)
   const qs = new URLSearchParams(location.search);

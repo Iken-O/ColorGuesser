@@ -155,18 +155,42 @@ function readJsonBody(req, limit = 1024 * 1024) {
   });
 }
 
-async function appendHistory(entry) {
-  await fsp.mkdir(DATA_DIR, { recursive: true });
-  let history = [];
+async function readHistory() {
   try {
     const current = JSON.parse(await fsp.readFile(HISTORY_FILE, 'utf8'));
-    if (Array.isArray(current)) history = current;
+    return Array.isArray(current) ? current : [];
   } catch {
-    history = [];
+    return [];
   }
+}
+
+async function appendHistory(entry) {
+  await fsp.mkdir(DATA_DIR, { recursive: true });
+  const history = await readHistory();
   history.push(entry);
   await fsp.writeFile(HISTORY_FILE, JSON.stringify(history, null, 2) + '\n', 'utf8');
   return history.length;
+}
+
+// 1プレイ分を一覧表示用に要約する(巨大なファイルパス等は省き、色パレットだけ抽出)
+function summarizeEntry(e) {
+  const results = Array.isArray(e.results) ? e.results : [];
+  return {
+    id: e.id || null,
+    startedAt: e.startedAt || null,
+    endedAt: e.endedAt || null,
+    rounds: e.rounds || results.length,
+    playedRounds: results.length,
+    mode: e.mode || null,
+    retryColor: e.retryColor || null,
+    averagePct: typeof e.averagePct === 'number' ? e.averagePct : null,
+    grade: e.grade || null,
+    palette: results.map((r) => ({
+      answer: (r && r.answer && r.answer.hex) || null,
+      guess: (r && r.guess && r.guess.hex) || null,
+      pct: r && typeof r.pct === 'number' ? r.pct : null,
+    })),
+  };
 }
 
 // ---- ルーティング ---------------------------------------------------------
@@ -185,18 +209,32 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // API: プレイ履歴を保存
-    if (pathname === '/api/history' && req.method === 'POST') {
-      try {
-        const entry = await readJsonBody(req);
-        if (!entry || !Array.isArray(entry.results)) {
-          return json(res, 400, { ok: false, error: 'invalid history entry' });
+    // API: プレイ履歴
+    if (pathname === '/api/history') {
+      // 保存
+      if (req.method === 'POST') {
+        try {
+          const entry = await readJsonBody(req);
+          if (!entry || !Array.isArray(entry.results)) {
+            return json(res, 400, { ok: false, error: 'invalid history entry' });
+          }
+          const count = await appendHistory(entry);
+          return json(res, 200, { ok: true, count, file: HISTORY_FILE });
+        } catch (err) {
+          return json(res, 500, { ok: false, error: String(err.message || err) });
         }
-        const count = await appendHistory(entry);
-        return json(res, 200, { ok: true, count, file: HISTORY_FILE });
-      } catch (err) {
-        return json(res, 500, { ok: false, error: String(err.message || err) });
       }
+      // 一覧(新しい順・要約のみ)
+      if (req.method === 'GET') {
+        try {
+          const history = await readHistory();
+          const items = history.map(summarizeEntry).reverse();
+          return json(res, 200, { ok: true, count: items.length, items });
+        } catch (err) {
+          return json(res, 500, { ok: false, error: String(err.message || err) });
+        }
+      }
+      return json(res, 405, { ok: false, error: 'method not allowed' });
     }
 
     // ライブラリ統計

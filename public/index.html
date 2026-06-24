@@ -44,6 +44,15 @@
 
     <button id="btn-start" class="primary big">スタート</button>
     <p id="lib-stats" class="muted"></p>
+
+    <section id="start-history" class="start-history hidden">
+      <div class="sh-head">
+        <h2>📜 最近のプレイ</h2>
+        <button id="btn-history" class="ghost">すべての履歴を見る →</button>
+      </div>
+      <div id="sh-summary" class="hist-summary"></div>
+      <div id="sh-recent" class="hist-grid sh-recent"></div>
+    </section>
   </section>
 
   <!-- ゲーム画面 -->
@@ -137,6 +146,17 @@
     </div>
     <ul id="final-list" class="final-list"></ul>
     <button id="btn-again" class="primary big">もう一度遊ぶ</button>
+  </section>
+
+  <!-- プレイ履歴画面 -->
+  <section id="screen-history" class="screen hidden">
+    <header class="hist-head">
+      <h1>📜 踏破履歴</h1>
+      <button id="btn-history-back" class="ghost">← 戻る</button>
+    </header>
+    <div id="hist-summary" class="hist-summary"></div>
+    <div id="hist-grid" class="hist-grid"></div>
+    <p id="hist-empty" class="muted hidden">まだプレイ履歴がありません。1ゲーム遊ぶとここに記録されます。</p>
   </section>
 
 </div>
