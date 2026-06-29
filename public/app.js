@@ -107,10 +107,13 @@ function ciede2000(lab1, lab2) {
   );
 }
 
+// 一致率カーブの指数。1=線形、>1 で上位ほどシビア（小さな色差でも点が急に落ちる）。
+const ACC_CURVE = 1.6;
 // 色差(0-100目安) -> 一致率(%)
 function accuracyPercent(rgb1, rgb2) {
   const dE = ciede2000(rgbToLab(...rgb1), rgbToLab(...rgb2));
-  return Math.round(clamp(100 * (1 - dE / 100), 0, 100) * 10) / 10;
+  const linear = clamp(1 - dE / 100, 0, 1);
+  return Math.round(100 * Math.pow(linear, ACC_CURVE) * 10) / 10;
 }
 const formatPct = (pct) => pct.toFixed(1);
 
